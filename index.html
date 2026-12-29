@@ -4,9 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Такси Могилёв</title>
-  <script src="https://telegram.org"></script>
+    <script src="https://telegram.org"></script>
   <link rel="stylesheet" href="https://unpkg.com" />
   <script src="https://unpkg.com"></script>
+
   <style>
     :root {
       --yellow: #FFCC00;
@@ -212,3 +213,216 @@
     <div class="quick-actions">
       <div class="qa-item" onclick="alert('История заказов (скоро)')"><div class="qa-circle">🕒</div>Заказы</div>
       <div class="qa-item" onclick="alert('Чат поддержки в Telegram-боте')"><div class="qa-circle">🎧</div>Поддержка</div>
+      
+      <div class="qa-item" onclick="alert('Сохраненные адреса Могилёва')"><div class="qa-circle">📍</div>Адреса</div>
+      <div class="qa-item" onclick="alert('Уведомления включены')"><div class="qa-circle">🔔</div>Уведомл.</div>
+    </div>
+
+    <div class="card">
+      <div style="font-size:13px; color:var(--muted); margin-bottom:6px;">Привязка электронной почты</div>
+      <div class="input-row">
+        <input type="email" id="user-email" placeholder="example@yandex.by" />
+        <button class="btn-small" style="background:var(--yellow);" onclick="saveEmail()">Сохранить</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="menu-row"><span>Способы оплаты</span><b>Наличные</b></div>
+      <div class="menu-row" onclick="switchRole('driver', document.querySelectorAll('.role-btn')[1])"><span>Работа в такси (Режим водителя)</span><span>›</span></div>
+      <div class="menu-row"><span>Безопасность</span><span>›</span></div>
+      <div class="menu-row"><span>Информация</span><span>›</span></div>
+    </div>
+  </div>
+
+  <!-- ЭКРАН 3: ВОДИТЕЛЬ -->
+  <div id="screen-driver" class="screen">
+    <div class="card" style="background:#FFFDF0; border:1px solid var(--yellow);">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <div style="font-size:12px; color:var(--muted);">Доступ к заказам</div>
+          <div style="font-weight:800; color:var(--green);">Активен (осталось 6 дн. 14 ч.)</div>
+        </div>
+        <button class="btn-small" style="background:var(--yellow);" onclick="alert('Отправьте скриншот чека об оплате в Telegram-бот')">Продлить</button>
+      </div>
+    </div>
+
+    <h4 style="margin: 12px 0 4px;">Активные заказы в Могилёве</h4>
+    <div id="driver-orders-list">
+      <div class="order-card">
+        <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+          <span class="badge">Поездка • 10 BYN</span>
+          <span style="font-size:12px; color:var(--muted);">Наличные</span>
+        </div>
+        <div style="font-size:14px; margin-bottom:4px;"><b>А:</b> ул. Первомайская, 29 (Подъезд 1)</div>
+        <div style="font-size:14px; margin-bottom:10px;"><b>Б:</b> ТЦ Атриум</div>
+        <button class="btn-primary" style="padding:10px; font-size:14px;" onclick="alert('Заказ принят! Пассажиру отправлено уведомление.')">Принять заказ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ЭКРАН 4: АДМИНИСТРАТОР -->
+  <div id="screen-admin" class="screen">
+    <div class="card">
+      <h4>Доступ водителей (после оплаты)</h4>
+      <div class="menu-row">
+        <div>
+          <b>Иван (VW Polo • 1234 AB-6)</b>
+          <div style="font-size:12px; color:var(--muted);">Скриншот чека в боте</div>
+        </div>
+        <div style="display:flex; gap:4px;">
+          <button class="btn-small" style="background:var(--yellow);" onclick="alert('Доступ выдан на 1 день')">+1д</button>
+          <button class="btn-small" style="background:var(--yellow);" onclick="alert('Доступ выдан на 7 дней')">+7д</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h4>Текущие тарифы (Могилёв)</h4>
+      <div class="menu-row"><span>Поездка / Доставка по городу</span><b>10 BYN</b></div>
+      <div class="menu-row"><span>Дополнительная точка (заезд)</span><b>+3 BYN</b></div>
+    </div>
+  </div>
+
+  <!-- НИЖНЯЯ ПАНЕЛЬ -->
+  <div class="bottom-nav">
+    <div class="nav-item active" onclick="openTab('passenger', this)">Заказ</div>
+    <div class="nav-item" onclick="openTab('profile', this)">Профиль</div>
+  </div>
+
+  <script>
+    const tg = window.Telegram ? window.Telegram.WebApp : null;
+    if (tg) {
+      tg.expand();
+      if (tg.initDataUnsafe && tg.initDataUnsafe.user) {
+        document.getElementById('tg-user-name').innerText = tg.initDataUnsafe.user.first_name;
+        document.getElementById('tg-user-id').innerText = 'Telegram ID: ' + tg.initDataUnsafe.user.id;
+      }
+    }
+
+    const map = L.map('map').setView([53.9007, 30.3313], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap'
+    }).addTo(map);
+
+    let markers = [];
+    let polyline = null;
+    let selectedTariff = 'Поездка';
+    let basePrice = 10;
+    let extraStops = 0;
+
+    map.on('click', function(e) {
+      const marker = L.marker(e.latlng).addTo(map);
+      markers.push(marker);
+      updateMapRoute();
+    });
+
+    function updateMapRoute() {
+      document.getElementById('points-count').innerText = markers.length;
+      if (polyline) map.removeLayer(polyline);
+      if (markers.length > 1) {
+        const latlngs = markers.map(m => m.getLatLng());
+        polyline = L.polyline(latlngs, { color: '#1A1A1A', weight: 4, dashArray: '6, 6' }).addTo(map);
+      }
+      extraStops = markers.length > 2 ? markers.length - 2 : 0;
+      document.getElementById('total-stops-label').innerText = Math.max(2, markers.length);
+      recalcPrice();
+    }
+
+    function clearPoints() {
+      markers.forEach(m => map.removeLayer(m));
+      markers = [];
+      if (polyline) map.removeLayer(polyline);
+      extraStops = 0;
+      document.getElementById('points-count').innerText = '0';
+      document.getElementById('total-stops-label').innerText = '2';
+      recalcPrice();
+    }
+
+    function addStopPoint() {
+      extraStops++;
+      const container = document.getElementById('addresses-container');
+      const div = document.createElement('div');
+      div.className = 'input-row';
+      div.innerHTML = '<input type="text" placeholder="Промежуточная точка (заезд +3 BYN)" />';
+      container.insertBefore(div, container.lastElementChild);
+      document.getElementById('total-stops-label').innerText = 2 + extraStops;
+      recalcPrice();
+    }
+
+    function setQuickAddress(place) {
+      const from = document.getElementById('addr-from');
+      const to = document.getElementById('addr-to');
+      if (!from.value) from.value = place;
+      else to.value = place;
+    }
+
+    function toggleChip(el) {
+      el.classList.toggle('selected');
+    }
+
+    function selectTariff(name, price, el) {
+      document.querySelectorAll('.tariff-card').forEach(c => c.classList.remove('active'));
+      el.classList.add('active');
+      selectedTariff = name;
+      basePrice = price;
+      recalcPrice();
+    }
+
+    function recalcPrice() {
+      const total = basePrice + (extraStops * 3);
+      document.getElementById('final-price').innerText = total;
+    }
+
+    function createOrder() {
+      const from = document.getElementById('addr-from').value || 'Точка А на карте';
+      const to = document.getElementById('addr-to').value || 'Точка Б на карте';
+      const price = document.getElementById('final-price').innerText;
+
+      const options = [];
+      if (document.getElementById('opt-child').checked) options.push('Детское кресло');
+      if (document.getElementById('opt-pet').checked) options.push('С животным');
+      if (document.getElementById('opt-minivan').checked) options.push('Минивэн');
+
+      const tags = [];
+      document.querySelectorAll('#tags-chips .chip.selected').forEach(c => tags.push(c.innerText));
+
+      const orderData = {
+        action: 'new_order',
+        tariff: selectedTariff,
+        from: from,
+        to: to,
+        price: price,
+        options: options,
+        tags: tags
+      };
+
+      if (tg && tg.initData) {
+        tg.sendData(JSON.stringify(orderData));
+      } else {
+        alert('Заказ сформирован!\nТариф: ' + selectedTariff + '\nМаршрут: ' + from + ' → ' + to + '\nЦена: ' + price + ' BYN (Наличные)\nПожелания: ' + (options.join(', ') || 'нет'));
+      }
+    }
+
+    function saveEmail() {
+      const email = document.getElementById('user-email').value;
+      if (email) alert('Почта ' + email + ' сохранена в профиле!');
+    }
+
+    function switchRole(role, btn) {
+      document.querySelectorAll('.role-btn').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+      document.getElementById('screen-' + role).classList.add('active');
+      if (role === 'passenger') setTimeout(() => map.invalidateSize(), 200);
+    }
+
+    function openTab(tab, el) {
+      document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+      el.classList.add('active');
+      document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+      document.getElementById('screen-' + tab).classList.add('active');
+      if (tab === 'passenger') setTimeout(() => map.invalidateSize(), 200);
+    }
+  </script>
+</body>
+</html>
